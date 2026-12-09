@@ -11,5 +11,5 @@ while [ "$(getprop sys.boot_completed)" != "1" ]; do
   [ "$_i" -gt 60 ] && break
 done
 sleep 15
-sh "$MODDIR/cleaner.sh" > /data/local/tmp/ultimate_cleaner_boot.log 2>&1
+sh "$MODDIR/cleaner.sh" --quiet > /data/local/tmp/ultimate_cleaner_boot.log 2>&1
 exit 0

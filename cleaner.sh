@@ -1,18 +1,31 @@
 #!/system/bin/sh
-# Ultimate Deep Cleaner V13 (Improved) - MMT-Extended Magisk/KernelSU module
-# Runs on demand via Action button / WebUI, or at boot if BOOT_CLEAN=1.
-# NOTE: MMT-Extended strips comment lines from *.sh on install - harmless here.
-# All invocations use `sh cleaner.sh`, so the shebang is not required at runtime.
+# Ultimate Deep Cleaner V13 - MMT-Extended Magisk/KernelSU module
+# Usage: sh cleaner.sh [--full | --quiet]
+#   (default)  progress bar + summary   <- Action button
+#   --full     everything on screen     <- debugging
+#   --quiet    summary only             <- WebUI / boot
+# MMT-Extended strips "#" comment lines on install - every script is run
+# through `sh`, so the shebang is not needed at runtime.
 
 PATH=/system/bin:/system/xbin:$PATH
 
 MODDIR=${0%/*}
 [ -f "$MODDIR/cleaner.sh" ] || MODDIR=/data/adb/modules/ultimate-deep-cleaner
 CONFIG="$MODDIR/config.sh"
-LOG=/data/local/tmp/ultimate_cleaner.log
-STATUS=/data/local/tmp/ultimate_cleaner.status
 
-# Defaults (overridden by config.sh if present)
+TMPDIR_BASE=/data/local/tmp
+LOG="$TMPDIR_BASE/ultimate_cleaner.log"
+STATUS="$TMPDIR_BASE/ultimate_cleaner.status"
+PROGRESS="$TMPDIR_BASE/ultimate_cleaner.progress"
+LOCK="$TMPDIR_BASE/ultimate_cleaner.lock"
+
+MODE=pretty
+case "$1" in
+  --full|-v|full)   MODE=full ;;
+  --quiet|-q|quiet) MODE=quiet ;;
+esac
+
+# Defaults - config.sh overrides these
 CLEAN_APP_CACHE=1
 CLEAN_EXTERNAL_CACHE=1
 CLEAN_CODE_CACHE=1
@@ -30,52 +43,86 @@ BOOT_CLEAN=0
 [ -f "$CONFIG" ] && . "$CONFIG"
 
 if [ "$(id -u)" != "0" ]; then
-  echo "ERROR: root required (id -u != 0). Run via Magisk/KernelSU Action button or WebUI."
+  echo ""
+  echo "  Root nahi mila. Ise Magisk/KernelSU manager ke Action button"
+  echo "  ya WebUI se chalao."
+  echo ""
   exit 1
 fi
 
-LOCK=/data/local/tmp/ultimate_cleaner.lock
 if [ -d "$LOCK" ]; then
-  echo "Cleaner already running (lock exists: $LOCK). Aborting."
+  echo ""
+  echo "  Cleaner pehle se chal raha hai. Ruk jao, ya: rmdir $LOCK"
+  echo ""
   exit 1
 fi
-mkdir "$LOCK" 2>/dev/null || { echo "Cannot create lock $LOCK"; exit 1; }
-trap 'rmdir "$LOCK" 2>/dev/null' EXIT
+mkdir "$LOCK" 2>/dev/null || { echo "  Lock nahi ban paya: $LOCK"; exit 1; }
+trap 'rmdir "$LOCK" 2>/dev/null; rm -f "$PROGRESS" 2>/dev/null' EXIT
 trap 'exit 1' INT TERM HUP
 
 : > "$LOG" 2>/dev/null || LOG=/dev/null
 
+START_TS=$(date +%s 2>/dev/null)
+TOTAL_FILES=0
+DIRS_HIT=0
+TOTAL_STEPS=12
+STEP=0
+
+# ---------------------------------------------------------------- output ---
+# log    -> always to file, to screen in pretty/full
+# vlog   -> always to file, to screen only in --full
+# bar    -> screen only in pretty/full
 log() {
-  echo "$*"
-  echo "$*" >> "$LOG" 2>/dev/null
+  printf '%s\n' "$*" >> "$LOG" 2>/dev/null
+  [ "$MODE" = "quiet" ] || printf '%s\n' "$*"
 }
 
-TOTAL_FILES=0
+# detail lines go to the file only; --full dumps them at the end
+vlog() {
+  printf '%s\n' "$*" >> "$LOG" 2>/dev/null
+}
 
+# file only - keeps the Action screen clean
+flog() {
+  printf '%s\n' "$*" >> "$LOG" 2>/dev/null
+}
+
+bar() {
+  STEP=$((STEP + 1))
+  _pct=$((STEP * 100 / TOTAL_STEPS))
+  _fill=$((_pct * 20 / 100))
+  _empty=$((20 - _fill))
+  _b=""
+  _i=0
+  while [ $_i -lt $_fill ]; do _b="${_b}="; _i=$((_i + 1)); done
+  _i=0
+  while [ $_i -lt $_empty ]; do _b="${_b}-"; _i=$((_i + 1)); done
+  printf '%s\n' "$_pct" > "$PROGRESS" 2>/dev/null
+  [ "$MODE" = "quiet" ] && return 0
+  printf '  [%s] %3s%%  %s\n' "$_b" "$_pct" "$1"
+}
+
+# ---------------------------------------------------------------- helpers ---
 clean_dir() {
   _dir="$1"
   [ -n "$_dir" ] || return 0
-  [ "$_dir" = "/" ] && return 0
+  case "$_dir" in
+    /|*/..|*/../*|*/.|*/.cache/..) return 0 ;;
+  esac
   [ -d "$_dir" ] || return 0
   [ -L "$_dir" ] && return 0
   _n=$(find "$_dir" -xdev -mindepth 1 -type f 2>/dev/null | wc -l)
   _n=$(echo $_n)
+  [ "$_n" -gt 0 ] || return 0
   find "$_dir" -xdev -mindepth 1 -type f -delete 2>/dev/null
   find "$_dir" -xdev -depth -mindepth 1 -type d -empty -delete 2>/dev/null
   TOTAL_FILES=$((TOTAL_FILES + _n))
-  log "[CLEAN] $_dir ($_n files)"
+  DIRS_HIT=$((DIRS_HIT + 1))
+  vlog "    $_dir  ($_n)"
 }
 
 free_kb() {
   df -k /data 2>/dev/null | awk 'NR==2 {print $4}'
-}
-
-mem_report() {
-  if command -v free >/dev/null 2>&1; then
-    free -m 2>/dev/null
-  else
-    grep -E "^(MemTotal|MemFree|MemAvailable|Cached|SwapTotal|SwapFree):" /proc/meminfo 2>/dev/null
-  fi
 }
 
 kernel_write() {
@@ -83,29 +130,42 @@ kernel_write() {
   echo "$2" > "$1" 2>/dev/null
 }
 
-log "========================================"
-log "  ULTIMATE DEEP CLEANER V13 (Improved)"
-log "  $(date '+%Y-%m-%d %H:%M:%S')"
-log "========================================"
-
-log "[1/15] Storage & Memory (before)"
-BEFORE=$(free_kb)
-df -h /data 2>/dev/null | while read _l; do log "  $_l"; done
-mem_report | while read _l; do log "  $_l"; done
-
-if [ "$PM_TRIM" = "1" ]; then
-  log "[2/15] pm trim-caches (light trim: max 100M per app)"
-  if pm trim-caches 100M 2>/dev/null; then
-    log "  [OK] pm trim-caches done"
+human_kb() {
+  _kb=$1
+  if [ "$_kb" -ge 1048576 ]; then
+    echo "$((_kb / 1048576)).$(((_kb % 1048576) * 10 / 1048576)) GB"
+  elif [ "$_kb" -ge 1024 ]; then
+    echo "$((_kb / 1024)) MB"
   else
-    log "  [SKIP] pm trim-caches failed"
+    echo "$_kb KB"
   fi
+}
+
+# ------------------------------------------------------------------ start ---
+[ "$MODE" = "quiet" ] || {
+  echo ""
+  echo "  Ultimate Deep Cleaner"
+  echo "  --------------------------------"
+  echo ""
+}
+
+flog "$(date '+%Y-%m-%d %H:%M:%S')  start"
+BEFORE=$(free_kb)
+
+# 1 - scan
+bar "Scanning"
+[ -n "$BEFORE" ] && vlog "  before: $BEFORE KB free on /data"
+
+# 2 - pm trim
+if [ "$PM_TRIM" = "1" ]; then
+  pm trim-caches 100M >/dev/null 2>&1 && vlog "  pm trim-caches: ok" || vlog "  pm trim-caches: failed"
+  bar "App caches trimmed"
 else
-  log "[2/15] pm trim-caches SKIPPED (disabled in config)"
+  bar "App caches (trim off)"
 fi
 
+# 3 - internal cache
 if [ "$CLEAN_APP_CACHE" = "1" ]; then
-  log "[3/15] Internal app cache (/data/user, /data/user_de)"
   for _base in /data/user /data/user_de; do
     [ -d "$_base" ] || continue
     for _app in "$_base"/*/*; do
@@ -114,23 +174,25 @@ if [ "$CLEAN_APP_CACHE" = "1" ]; then
       clean_dir "$_app/cache"
     done
   done
+  bar "App cache"
 else
-  log "[3/15] Internal app cache SKIPPED (disabled in config)"
+  bar "App cache (off)"
 fi
 
+# 4 - external cache
 if [ "$CLEAN_EXTERNAL_CACHE" = "1" ]; then
-  log "[4/15] External app cache (/sdcard/Android/data)"
   for _app in /data/media/*/Android/data/*; do
     [ -d "$_app" ] || continue
     [ -L "$_app" ] && continue
     clean_dir "$_app/cache"
   done
+  bar "External cache"
 else
-  log "[4/15] External app cache SKIPPED (disabled in config)"
+  bar "External cache (off)"
 fi
 
+# 5 - code cache
 if [ "$CLEAN_CODE_CACHE" = "1" ]; then
-  log "[5/15] App code cache (DEX/ART)"
   for _base in /data/user /data/user_de; do
     [ -d "$_base" ] || continue
     for _app in "$_base"/*/*; do
@@ -139,131 +201,129 @@ if [ "$CLEAN_CODE_CACHE" = "1" ]; then
       clean_dir "$_app/code_cache"
     done
   done
+  bar "Code cache"
 else
-  log "[5/15] App code cache SKIPPED (disabled in config)"
+  bar "Code cache (off)"
 fi
 
+# 6 - temp files
 if [ "$CLEAN_TMP" = "1" ]; then
-  log "[6/15] Old temp junk (/data/local/tmp, +7 days)"
-  [ -d /data/local/tmp ] && find /data/local/tmp -xdev -type f -mtime +7 \( -name "*.tmp" -o -name "*.temp" \) -delete 2>/dev/null
-  log "  done"
+  if [ -d /data/local/tmp ]; then
+    _n=$(find /data/local/tmp -xdev -type f -mtime +7 \( -name "*.tmp" -o -name "*.temp" \) 2>/dev/null | wc -l)
+    _n=$(echo $_n)
+    find /data/local/tmp -xdev -type f -mtime +7 \( -name "*.tmp" -o -name "*.temp" \) -delete 2>/dev/null
+    TOTAL_FILES=$((TOTAL_FILES + _n))
+    [ "$_n" -gt 0 ] && vlog "    /data/local/tmp  ($_n old temp)"
+  fi
+  bar "Temp files"
 else
-  log "[6/15] Old temp junk SKIPPED (disabled in config)"
+  bar "Temp files (off)"
 fi
 
+# 7 - crash reports
 if [ "$CLEAN_CRASH" = "1" ]; then
-  log "[7/15] Old crash reports (+7 days)"
   for _dir in /data/anr /data/tombstones /data/system/dropbox; do
     [ -d "$_dir" ] || continue
     [ -L "$_dir" ] && continue
+    _n=$(find "$_dir" -xdev -type f -mtime +7 2>/dev/null | wc -l)
+    _n=$(echo $_n)
     find "$_dir" -xdev -type f -mtime +7 -delete 2>/dev/null
-    log "  $_dir done"
+    TOTAL_FILES=$((TOTAL_FILES + _n))
+    [ "$_n" -gt 0 ] && vlog "    $_dir  ($_n old)"
   done
+  bar "Crash reports"
 else
-  log "[7/15] Old crash reports SKIPPED (disabled in config)"
+  bar "Crash reports (off)"
 fi
 
+# 8 - termux
 if [ "$CLEAN_TERMUX" = "1" ]; then
-  log "[8/15] Termux package cache (*.deb)"
   for _dir in /data/user/*/com.termux/files/usr/var/cache/apt/archives; do
     [ -d "$_dir" ] || continue
+    _n=$(find "$_dir" -maxdepth 1 -type f -name "*.deb" 2>/dev/null | wc -l)
+    _n=$(echo $_n)
     find "$_dir" -maxdepth 1 -type f -name "*.deb" -delete 2>/dev/null
-    log "  $_dir done"
+    TOTAL_FILES=$((TOTAL_FILES + _n))
+    [ "$_n" -gt 0 ] && vlog "    termux  ($_n .deb)"
   done
+  bar "Termux cache"
 else
-  log "[8/15] Termux package cache SKIPPED (disabled in config)"
+  bar "Termux cache (off)"
 fi
 
+# 9 - thumbnails
 if [ "$CLEAN_THUMBNAILS" = "1" ]; then
-  log "[9/15] Gallery thumbnails (will regenerate - gallery slow on first open)"
   for _dir in /data/media/*/DCIM/.thumbnails /data/media/*/Pictures/.thumbnails; do
     clean_dir "$_dir"
   done
+  bar "Thumbnails"
 else
-  log "[9/15] Gallery thumbnails SKIPPED (disabled in config)"
+  bar "Thumbnails (off)"
 fi
 
+# 10 - kill background
 if [ "$KILL_ALL" = "1" ]; then
-  log "[10/15] Killing background processes (am kill-all) - apps will restart"
-  if am kill-all 2>/dev/null; then
-    log "  kill-all sent"
-  else
-    log "  [SKIP] kill-all failed"
-  fi
+  am kill-all >/dev/null 2>&1 && vlog "  am kill-all: ok" || vlog "  am kill-all: failed"
+  bar "Apps closed"
 else
-  log "[10/15] Kill background processes SKIPPED (disabled in config)"
+  bar "Apps closed (off)"
 fi
 
-log "[11/15] Filesystem sync"
+# 11 - sync
 sync 2>/dev/null
+bar "Syncing"
 
+# 12 - kernel + memory
 if [ "$DROP_CACHES" = "1" ]; then
-  log "[12/15] Kernel page cache drop (drop_caches=3)"
-  if kernel_write /proc/sys/vm/drop_caches 3; then
-    log "  [OK] drop_caches"
-  else
-    log "  [SKIP] drop_caches not writable"
-  fi
-else
-  log "[12/15] Kernel page cache drop SKIPPED (disabled in config)"
+  kernel_write /proc/sys/vm/drop_caches 3 && vlog "  drop_caches: ok" || vlog "  drop_caches: skipped"
 fi
-
 if [ "$COMPACT_MEMORY" = "1" ]; then
-  log "[13/15] Physical memory compaction (compact_memory=1)"
-  if kernel_write /proc/sys/vm/compact_memory 1; then
-    log "  [OK] compact_memory"
-  else
-    log "  [SKIP] compact_memory not supported on this kernel"
-  fi
-else
-  log "[13/15] Memory compaction SKIPPED (disabled in config)"
+  kernel_write /proc/sys/vm/compact_memory 1 && vlog "  compact_memory: ok" || vlog "  compact_memory: skipped"
 fi
-
 if [ "$ZRAM_COMPACT" = "1" ]; then
-  log "[14/15] ZRAM compaction"
   for _dev in /sys/block/zram*; do
     [ -d "$_dev" ] || continue
-    if kernel_write "$_dev/compact" 1; then
-      log "  [OK] $_dev/compact"
-    else
-      log "  [SKIP] $_dev/compact not writable"
-    fi
+    kernel_write "$_dev/compact" 1 && vlog "  $_dev/compact: ok" || vlog "  $_dev/compact: skipped"
   done
-else
-  log "[14/15] ZRAM compaction SKIPPED (disabled in config)"
 fi
+bar "Memory"
 
-log "[15/15] Final report"
+# ----------------------------------------------------------------- report ---
 AFTER=$(free_kb)
-log "===== STORAGE ====="
-df -h /data 2>/dev/null | while read _l; do log "  $_l"; done
+END_TS=$(date +%s 2>/dev/null)
+DUR=$((END_TS - START_TS))
+[ "$DUR" -ge 0 ] || DUR=0
+
+FREED=0
 if [ -n "$BEFORE" ] && [ -n "$AFTER" ]; then
-  log "Net storage change: $(((AFTER - BEFORE) / 1024)) MB (positive = freed)"
+  FREED=$(((AFTER - BEFORE) / 1024))
+  [ "$FREED" -ge 0 ] || FREED=0
 fi
-log "Files deleted (counted): $TOTAL_FILES"
-log "===== RAM ====="
-mem_report | while read _l; do log "  $_l"; done
-grep -E "^(MemTotal|MemFree|MemAvailable|Cached|SwapTotal|SwapFree):" /proc/meminfo 2>/dev/null | while read _l; do log "  $_l"; done
-log "===== ZRAM ====="
-cat /proc/swaps 2>/dev/null | while read _l; do log "  $_l"; done
-for _dev in /sys/block/zram*; do
-  [ -r "$_dev/mm_stat" ] || continue
-  cat "$_dev/mm_stat" 2>/dev/null | while read _l; do log "  $_l"; done
-done
-log "===== SYSTEM PRESSURE ====="
-for _type in cpu memory io; do
-  log "[$_type]"
-  cat "/proc/pressure/$_type" 2>/dev/null | while read _l; do log "  $_l"; done
-done
 
 {
   echo "time=$(date '+%Y-%m-%d %H:%M:%S')"
   echo "before_kb=$BEFORE"
   echo "after_kb=$AFTER"
   echo "files=$TOTAL_FILES"
+  echo "dirs=$DIRS_HIT"
+  echo "seconds=$DUR"
 } > "$STATUS" 2>/dev/null
+printf '100\n' > "$PROGRESS" 2>/dev/null
 
-log "========================================"
-log "       DEEP CLEANING COMPLETED"
-log "========================================"
+log ""
+log "  Done in ${DUR}s"
+log ""
+log "  Files cleaned     $TOTAL_FILES"
+log "  Folders emptied   $DIRS_HIT"
+if [ -n "$BEFORE" ] && [ -n "$AFTER" ]; then
+  log "  Space freed       $(human_kb $((FREED * 1024)))"
+fi
+log ""
+
+if [ "$MODE" = "full" ]; then
+  printf '\n  ---- activity log ----\n'
+  sed 's/^/  /' "$LOG" 2>/dev/null
+  printf '\n'
+fi
+
 exit 0

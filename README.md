@@ -7,58 +7,77 @@ Clean on demand with the **Action button** or the **WebUI** — every cleaning s
 
 ---
 
-## Features
+## Action button
 
-- **Action button** — tap it in Magisk/KernelSU manager whenever you want a deep clean. Output shows in the manager.
-- **WebUI** — open it from the manager (Module → WebUI). Toggle each step, Save, Run, and watch the live log.
-- **Config file** (`config.sh`) — the cleaner reads toggles on every run. WebUI writes this file.
-- **Logging** — full log at `/data/local/tmp/ultimate_cleaner.log`, status (freed MB, file count) for WebUI.
-- **Safe by design** — never touches app data/files, `Android/obb` (game data), or `package_cache`.
+Tap **Action** in the Magisk/KernelSU manager. It prints a progress bar and a short summary — not a wall of text:
 
-## What it cleans (15 steps)
+```
+  Ultimate Deep Cleaner
+  --------------------------------
 
-| # | Step | Default | Risk |
-|---|------|---------|------|
-| 1 | Storage & RAM snapshot (before) | ON | Safe |
-| 2 | `pm trim-caches` (light trim to 100M/app) | OFF | Caution |
-| 3 | Internal app cache (`/data/user/*/cache`) | ON | Safe |
-| 4 | External app cache (`/sdcard/Android/data/*/cache`) | ON | Safe |
-| 5 | Code cache DEX/ART (`code_cache`) | ON | Safe |
-| 6 | Old temp files (`/data/local/tmp`, +7 days) | ON | Safe |
-| 7 | Crash reports (`/data/anr`, tombstones, dropbox, +7 days) | ON | Safe |
-| 8 | Termux `.deb` cache | ON | Safe |
-| 9 | Gallery thumbnails (`.thumbnails`) | OFF | Caution |
-| 10 | Kill background apps (`am kill-all`) | ON | Aggressive |
-| 11 | Filesystem sync | ON | Safe |
-| 12 | Kernel cache drop (`drop_caches=3`) | ON | Caution |
-| 13 | Memory compaction (`compact_memory=1`) | ON | Safe |
-| 14 | ZRAM compaction | ON | Safe |
-| 15 | Final report (storage diff, RAM, ZRAM, PSI) | ON | Safe |
+  [=-------------------]   8%  Scanning
+  [===-----------------]  16%  App caches (trim off)
+  [=====---------------]  25%  App cache
+  ...
+  [====================] 100%  Memory
 
-## What was fixed vs the original V13 script
+  Done in 6s
 
-- **`pm trim-caches 999G` did nothing** — it trims *to* 999G, not *by* 999G. Now optional light trim to 100M; the real work is the per-app manual delete.
-- **No logging** — now every line goes to stdout *and* `/data/local/tmp/ultimate_cleaner.log`.
-- **Silent root exit** — now prints a clear error.
-- **No run guard** — added lock dir; second run aborts with a message instead of double-cleaning.
-- **`free` may not exist** — falls back to `/proc/meminfo`.
-- **Fragile `df` parsing** — now `awk 'NR==2'`.
-- **Empty dirs left behind** — `clean_dir` also removes empty sub-dirs and counts deleted files.
-- **No safety guards** — skips symlinks, empty paths, and `/`.
-- **Pointless `sleep 5`** — removed. `am kill-all` kept but toggleable (default ON, as in original).
+  Files cleaned     1284
+  Folders emptied   96
+  Space freed       1.2 GB
+```
 
-## Install
+Per-folder detail goes to the log file instead of the screen:
+`/data/local/tmp/ultimate_cleaner.log`
 
-1. Download `Ultimate-Deep-Cleaner-v13.zip` from this repo (or build it yourself, see below).
-2. Magisk/KernelSU manager → Modules → **Install from storage** → pick the zip → Reboot.
-3. Open the module → tap **Action** to clean, or open **WebUI** to change toggles.
+Modes: `sh cleaner.sh` (default, shown above) · `--quiet` (summary only, used by WebUI and boot) · `--full` (everything + log dump, for debugging).
 
 ## WebUI
 
-- Open from the manager: **Modules → Ultimate Deep Cleaner → WebUI**.
-- Each toggle has an English label, a Hindi hint, and a **Safe / Caution / Aggressive** badge.
-- **Save settings** writes `config.sh`. **Run cleaner now** runs in the background and streams the log.
-- If you open `webroot/index.html` in a normal browser, it runs in **demo mode** (no bridge): toggles are preview-only and Save downloads `config.sh` — copy it to `/data/adb/modules/ultimate-deep-cleaner/config.sh`.
+Open from the manager: **Modules → Ultimate Deep Cleaner → WebUI**.
+
+- Toggles grouped into *What gets cleaned* and *How it behaves*, each with one line explaining the trade-off.
+- A live progress line during a run, then the last run's file count, space freed and duration.
+- Activity log written by the cleaner, viewable in the page.
+- Light and dark theme, following your system setting.
+- Opened in a normal browser it stays in **preview mode** — toggles work, but change nothing on the device.
+
+## What it cleans (12 steps)
+
+| # | Step | Default | Note |
+|---|------|---------|------|
+| 1 | Scan | always | free space before |
+| 2 | Platform trim (`pm trim-caches 100M`) | OFF | light trim before the sweep |
+| 3 | Internal app cache (`/data/user*/*/cache`) | ON | app data untouched |
+| 4 | External app cache (`Android/data/*/cache`) | ON | OBB untouched |
+| 5 | Code cache DEX/ART | ON | slower first launch |
+| 6 | Stale temp files (+7 days) | ON | `.tmp` / `.temp` only |
+| 7 | Crash + ANR reports (+7 days) | ON | anr, tombstones, dropbox |
+| 8 | Termux `.deb` cache | ON | Termux only |
+| 9 | Gallery thumbnails | OFF | rebuilt on next open |
+| 10 | Close background apps (`am kill-all`) | ON | apps restart |
+| 11 | Filesystem sync | always | — |
+| 12 | Drop caches + memory/ZRAM compaction | ON | kernel permitting |
+
+## What was fixed vs the original V13 script
+
+- **`pm trim-caches 999G` did nothing** — it trims *to* 999G, not *by* 999G. Now an optional 100M trim; the real work is the manual per-app sweep.
+- **No logging** — everything now goes to `/data/local/tmp/ultimate_cleaner.log`.
+- **Silent root exit** — now prints a clear message.
+- **No run guard** — lock dir; a second run aborts instead of double-cleaning.
+- **`free` may not exist** — falls back to `/proc/meminfo`.
+- **Fragile `df` parsing** — now `awk 'NR==2'`.
+- **Empty folders left behind** — `clean_dir` removes empty sub-dirs and counts what it deleted.
+- **No safety guards** — skips symlinks, empty paths and `/`.
+- **Unreadable output** — a thousand `[CLEAN] ... (0 files)` lines replaced by a progress bar and a 3-line summary; detail is kept in the log.
+- **Pointless `sleep 5`** removed.
+
+## Install
+
+1. Take `Ultimate-Deep-Cleaner-v13.zip` from this repo.
+2. Magisk/KernelSU manager → Modules → **Install from storage** → pick the zip → reboot.
+3. Open the module → **Action** to clean, **WebUI** to change settings.
 
 ## Config (`config.sh`)
 
@@ -69,8 +88,8 @@ CLEAN_CODE_CACHE=1       # DEX/ART code cache
 CLEAN_TMP=1              # old .tmp/.temp (+7 days)
 CLEAN_CRASH=1            # old crash reports (+7 days)
 CLEAN_TERMUX=1           # Termux .deb cache
-CLEAN_THUMBNAILS=0       # gallery thumbnails (regenerate on next open)
-KILL_ALL=1               # am kill-all (apps restart)
+CLEAN_THUMBNAILS=0       # gallery thumbnails
+KILL_ALL=1               # am kill-all
 DROP_CACHES=1            # drop_caches=3
 COMPACT_MEMORY=1         # compact_memory=1
 ZRAM_COMPACT=1           # zram compact
@@ -86,28 +105,25 @@ zip -r Ultimate-Deep-Cleaner-v13.zip \
   META-INF common webroot system
 ```
 
-> MMT-Extended strips `#` comment lines from `*.sh` on install — harmless here, since every script is run via `sh` (shebang not required).
+> MMT-Extended strips `#` comment lines from `*.sh` on install — harmless here, since every script is run through `sh` (the shebang is not required at runtime).
 
-## Safety notes
+## Safety
 
-- App **data/files** (logins, photos, chats) are never deleted — only `cache` / `code_cache`.
+- App **data and files** (logins, photos, chats) are never deleted — only `cache` / `code_cache`.
 - `Android/obb` (game data) is never touched.
 - `package_cache` is never touched (deleting it breaks app updates).
-- After a code-cache clean, apps open slightly slower the first time (they recompile).
-- `KILL_ALL` restarts background apps. Turn it OFF if that annoys you.
-- `BOOT_CLEAN` slows boot a little. OFF by default.
+- After a code-cache clean, apps open slightly slower once.
+- `KILL_ALL` restarts background apps. Turn it OFF if that bothers you.
+- `BOOT_CLEAN` slows boot slightly. OFF by default.
 
 ---
 
-## Hindi me samjho
+## Hindi me
 
-Ye ek **Magisk/KernelSU module** hai (MMT-Extended template se bana hai). Isme 2 cheezein hain:
+**Action button** — Magisk/KernelSU manager me module ke andar "Action" dabao. Ab bas ek progress bar aur 3 line ka result aayega (kitni files, kitni jagah free, kitna time) — pehle jo hazaaron line ka list aata tha wo ab log file me chala gaya hai.
 
-1. **Action button** — Magisk/KernelSU manager me module ke andar "Action" button hoga. Jab marzi ho, dabao — deep clean chal jayega aur result screen par dikhega.
-2. **WebUI** — manager se WebUI kholo. Har cleaning step ka toggle hai, Hindi me samjhaya hai ki kya hoga. Jo chahiye ON rakho, baaki OFF. Phir **Save** → **Run cleaner now**.
+**WebUI** — manager se WebUI kholo. Do hisson me settings hain: "kya saaf hoga" aur "kaise behave karega". Har option ke saath ek line me likha hai uska asar kya hoga. Phir **Run cleaner** dabao — progress line chalti dikhegi.
 
-**Kya saaf hota hai:** apps ka cache, code cache, purani temp files, crash reports, Termux cache, RAM/ZRAM compaction.
+**Safe kya hai:** tumhara data (photos, login, chats) aur game data (obb) kabhi delete nahi hota. Sirf cache saaf hota hai.
 
-**Kya safe hai:** tumhara data (photos, login, chats), game data (obb), kuch delete nahi hota. Sirf cache saaf hota hai.
-
-**Dhyaan do:** "Kill background apps" ON hai to saare background apps band honge aur restart honge. Pasand na ho to WebUI se OFF kar do.
+**Dhyaan do:** "Close background apps" ON hai to background apps band honge aur restart honge. "Clean at boot" ON karne se boot thoda slow hoga.
