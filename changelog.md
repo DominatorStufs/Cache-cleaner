@@ -1,3 +1,12 @@
+### v13.2 - stale lock fix
+* Fixed "Cleaner pehle se chal raha hai" after a run was killed: the lock folder is no longer trusted on its own
+* The lock now stores its pid. If that pid is dead, the stale lock is removed automatically and the run continues
+* Locks left by v13 (no pid file) are detected as stale after a 1 second grace period
+* Added `--force` to clear the lock manually; while a run is genuinely active it now shows the pid and how to stop it
+* The cleaner survives the manager closing the Action screen (SIGPIPE) instead of dying and leaving the lock behind
+* Cleaning is ~2x faster: file counting and deletion happen in a single `find` pass
+* `uninstall.sh` now removes the log, status, progress and lock files
+
 ### v13.1 - cleaner output + WebUI rebuilt
 * Action button no longer dumps one line per folder (thousands of `[CLEAN] ... (0 files)`); it now shows a progress bar and a 3-line summary
 * Added three output modes: default (progress + summary), `--quiet` (summary only, used by WebUI and boot), `--full` (detail + log dump)

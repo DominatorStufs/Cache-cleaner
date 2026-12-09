@@ -1,7 +1,7 @@
 id=ultimate-deep-cleaner
 name=Ultimate Deep Cleaner
-version=v13
-versionCode=13
+version=v13.2
+versionCode=14
 author=DominatorStufs
 description=Deep cache cleaner with Action button + WebUI toggles (MMT-Extended). Cleans app cache, code cache, temp, crash reports + kernel/ZRAM compaction.
 updateJson=https://raw.githubusercontent.com/DominatorStufs/Cache-cleaner/master/update.json

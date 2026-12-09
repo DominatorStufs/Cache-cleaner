@@ -1,3 +1,10 @@
+# remove runtime files created by the cleaner
+rm -f /data/local/tmp/ultimate_cleaner.log \
+      /data/local/tmp/ultimate_cleaner.status \
+      /data/local/tmp/ultimate_cleaner.progress \
+      /data/local/tmp/ultimate_cleaner_boot.log 2>/dev/null
+rm -rf /data/local/tmp/ultimate_cleaner.lock 2>/dev/null
+
 # Don't modify anything after this
 if [ -f $INFO ]; then
   while read LINE; do

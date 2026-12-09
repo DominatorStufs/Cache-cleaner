@@ -20,10 +20,14 @@ PROGRESS="$TMPDIR_BASE/ultimate_cleaner.progress"
 LOCK="$TMPDIR_BASE/ultimate_cleaner.lock"
 
 MODE=pretty
-case "$1" in
-  --full|-v|full)   MODE=full ;;
-  --quiet|-q|quiet) MODE=quiet ;;
-esac
+FORCE=0
+for _arg in "$@"; do
+  case "$_arg" in
+    --full|-v|full)   MODE=full ;;
+    --quiet|-q|quiet) MODE=quiet ;;
+    --force|-f|force) FORCE=1 ;;
+  esac
+done
 
 # Defaults - config.sh overrides these
 CLEAN_APP_CACHE=1
@@ -42,25 +46,78 @@ BOOT_CLEAN=0
 
 [ -f "$CONFIG" ] && . "$CONFIG"
 
-if [ "$(id -u)" != "0" ]; then
+# ---------------------------------------------------------------- header ---
+[ "$MODE" = "quiet" ] || {
   echo ""
+  echo "  Ultimate Deep Cleaner"
+  echo "  --------------------------------"
+  echo ""
+}
+
+if [ "$(id -u)" != "0" ]; then
   echo "  Root nahi mila. Ise Magisk/KernelSU manager ke Action button"
   echo "  ya WebUI se chalao."
   echo ""
   exit 1
 fi
 
-if [ -d "$LOCK" ]; then
-  echo ""
-  echo "  Cleaner pehle se chal raha hai. Ruk jao, ya: rmdir $LOCK"
-  echo ""
-  exit 1
-fi
-mkdir "$LOCK" 2>/dev/null || { echo "  Lock nahi ban paya: $LOCK"; exit 1; }
-trap 'rmdir "$LOCK" 2>/dev/null; rm -f "$PROGRESS" 2>/dev/null' EXIT
-trap 'exit 1' INT TERM HUP
+# ------------------------------------------------------------------ lock ---
+# A previous run can be killed by the manager when you close the Action
+# screen. Its EXIT trap never runs, so the lock folder stays behind.
+# Never trust the folder alone - check whether the owning pid is alive.
+case "$LOCK" in
+  /data/local/tmp/ultimate_cleaner.lock) ;;
+  *) echo "  Aborting: unexpected lock path '$LOCK'"; exit 1 ;;
+esac
 
-: > "$LOG" 2>/dev/null || LOG=/dev/null
+RUNNING_PID=""
+STALE_CLEARED=0
+
+if [ "$FORCE" = "1" ]; then
+  rm -rf "$LOCK" 2>/dev/null
+fi
+
+take_lock() {
+  mkdir "$LOCK" 2>/dev/null || return 1
+  echo $$ > "$LOCK/pid" 2>/dev/null
+  return 0
+}
+
+if ! take_lock; then
+  _pid=$(cat "$LOCK/pid" 2>/dev/null)
+  if [ -z "$_pid" ]; then
+    # lock from an older version (no pid file) - one second of grace
+    sleep 1
+    _pid=$(cat "$LOCK/pid" 2>/dev/null)
+  fi
+  if [ -n "$_pid" ] && kill -0 "$_pid" 2>/dev/null; then
+    RUNNING_PID=$_pid
+  fi
+  if [ -n "$RUNNING_PID" ]; then
+    echo "  Cleaner abhi chal raha hai (pid $RUNNING_PID)."
+    echo "  Rukna ho to: kill $RUNNING_PID"
+    echo "  Ya: sh cleaner.sh --force"
+    echo ""
+    exit 1
+  fi
+  rm -rf "$LOCK" 2>/dev/null
+  if ! take_lock; then
+    echo "  Lock nahi hata paya: $LOCK"
+    echo "  Manually: rm -rf $LOCK"
+    echo ""
+    exit 1
+  fi
+  STALE_CLEARED=1
+fi
+
+trap 'rm -rf "$LOCK" 2>/dev/null; rm -f "$PROGRESS" 2>/dev/null' EXIT
+trap 'exit 1' INT TERM HUP
+trap '' PIPE
+
+if [ "$STALE_CLEARED" = "1" ] && [ "$MODE" != "quiet" ]; then
+  echo "  Pichla run adhoora chala tha - purana lock hata diya."
+  echo ""
+fi
 
 START_TS=$(date +%s 2>/dev/null)
 TOTAL_FILES=0
@@ -74,7 +131,7 @@ STEP=0
 # bar    -> screen only in pretty/full
 log() {
   printf '%s\n' "$*" >> "$LOG" 2>/dev/null
-  [ "$MODE" = "quiet" ] || printf '%s\n' "$*"
+  [ "$MODE" = "quiet" ] || printf '%s\n' "$*" 2>/dev/null
 }
 
 # detail lines go to the file only; --full dumps them at the end
@@ -99,7 +156,7 @@ bar() {
   while [ $_i -lt $_empty ]; do _b="${_b}-"; _i=$((_i + 1)); done
   printf '%s\n' "$_pct" > "$PROGRESS" 2>/dev/null
   [ "$MODE" = "quiet" ] && return 0
-  printf '  [%s] %3s%%  %s\n' "$_b" "$_pct" "$1"
+  printf '  [%s] %3s%%  %s\n' "$_b" "$_pct" "$1" 2>/dev/null
 }
 
 # ---------------------------------------------------------------- helpers ---
@@ -111,10 +168,9 @@ clean_dir() {
   esac
   [ -d "$_dir" ] || return 0
   [ -L "$_dir" ] && return 0
-  _n=$(find "$_dir" -xdev -mindepth 1 -type f 2>/dev/null | wc -l)
+  _n=$(find "$_dir" -xdev -mindepth 1 -type f -print -delete 2>/dev/null | wc -l)
   _n=$(echo $_n)
   [ "$_n" -gt 0 ] || return 0
-  find "$_dir" -xdev -mindepth 1 -type f -delete 2>/dev/null
   find "$_dir" -xdev -depth -mindepth 1 -type d -empty -delete 2>/dev/null
   TOTAL_FILES=$((TOTAL_FILES + _n))
   DIRS_HIT=$((DIRS_HIT + 1))
@@ -142,14 +198,7 @@ human_kb() {
 }
 
 # ------------------------------------------------------------------ start ---
-[ "$MODE" = "quiet" ] || {
-  echo ""
-  echo "  Ultimate Deep Cleaner"
-  echo "  --------------------------------"
-  echo ""
-}
-
-flog "$(date '+%Y-%m-%d %H:%M:%S')  start"
+flog "$(date '+%Y-%m-%d %H:%M:%S')  start  pid $$"
 BEFORE=$(free_kb)
 
 # 1 - scan
@@ -209,9 +258,8 @@ fi
 # 6 - temp files
 if [ "$CLEAN_TMP" = "1" ]; then
   if [ -d /data/local/tmp ]; then
-    _n=$(find /data/local/tmp -xdev -type f -mtime +7 \( -name "*.tmp" -o -name "*.temp" \) 2>/dev/null | wc -l)
+    _n=$(find /data/local/tmp -xdev -type f -mtime +7 \( -name "*.tmp" -o -name "*.temp" \) -print -delete 2>/dev/null | wc -l)
     _n=$(echo $_n)
-    find /data/local/tmp -xdev -type f -mtime +7 \( -name "*.tmp" -o -name "*.temp" \) -delete 2>/dev/null
     TOTAL_FILES=$((TOTAL_FILES + _n))
     [ "$_n" -gt 0 ] && vlog "    /data/local/tmp  ($_n old temp)"
   fi
@@ -225,9 +273,8 @@ if [ "$CLEAN_CRASH" = "1" ]; then
   for _dir in /data/anr /data/tombstones /data/system/dropbox; do
     [ -d "$_dir" ] || continue
     [ -L "$_dir" ] && continue
-    _n=$(find "$_dir" -xdev -type f -mtime +7 2>/dev/null | wc -l)
+    _n=$(find "$_dir" -xdev -type f -mtime +7 -print -delete 2>/dev/null | wc -l)
     _n=$(echo $_n)
-    find "$_dir" -xdev -type f -mtime +7 -delete 2>/dev/null
     TOTAL_FILES=$((TOTAL_FILES + _n))
     [ "$_n" -gt 0 ] && vlog "    $_dir  ($_n old)"
   done
@@ -240,9 +287,8 @@ fi
 if [ "$CLEAN_TERMUX" = "1" ]; then
   for _dir in /data/user/*/com.termux/files/usr/var/cache/apt/archives; do
     [ -d "$_dir" ] || continue
-    _n=$(find "$_dir" -maxdepth 1 -type f -name "*.deb" 2>/dev/null | wc -l)
+    _n=$(find "$_dir" -maxdepth 1 -type f -name "*.deb" -print -delete 2>/dev/null | wc -l)
     _n=$(echo $_n)
-    find "$_dir" -maxdepth 1 -type f -name "*.deb" -delete 2>/dev/null
     TOTAL_FILES=$((TOTAL_FILES + _n))
     [ "$_n" -gt 0 ] && vlog "    termux  ($_n .deb)"
   done

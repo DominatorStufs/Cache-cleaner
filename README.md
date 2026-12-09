@@ -79,6 +79,19 @@ Open from the manager: **Modules → Ultimate Deep Cleaner → WebUI**.
 2. Magisk/KernelSU manager → Modules → **Install from storage** → pick the zip → reboot.
 3. Open the module → **Action** to clean, **WebUI** to change settings.
 
+## Troubleshooting
+
+**"Cleaner pehle se chal raha hai" / "already running"**
+A earlier run was killed (usually by closing the Action screen) before it could clean up.
+From v13.2 the cleaner checks the pid stored in the lock and clears it automatically if that
+process is gone. If you still see it, a run really is active — the message shows the pid:
+
+```sh
+kill <pid>                       # stop it
+rm -rf /data/local/tmp/ultimate_cleaner.lock   # or clear the lock
+sh /data/local/tmp/.../cleaner.sh --force       # or force a run
+```
+
 ## Config (`config.sh`)
 
 ```sh
