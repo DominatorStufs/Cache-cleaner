@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ultimate Deep Cleaner V13</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    background: #121212; color: #e0e0e0; padding: 16px;
+    max-width: 640px; margin: 0 auto; line-height: 1.45;
+  }
+  h1 { font-size: 22px; color: #00e676; margin-bottom: 2px; }
+  .sub { color: #9e9e9e; font-size: 13px; margin-bottom: 16px; }
+  .card {
+    background: #1e1e1e; border-radius: 12px; padding: 14px;
+    margin-bottom: 12px; border: 1px solid #2c2c2c;
+  }
+  .card h2 { font-size: 15px; margin-bottom: 10px; color: #fff; }
+  .row {
+    display: flex; justify-content: space-between; align-items: flex-start;
+    gap: 12px; padding: 10px 0; border-bottom: 1px solid #2a2a2a;
+  }
+  .row:last-child { border-bottom: none; }
+  .info { flex: 1; }
+  .title { font-size: 14px; font-weight: 600; color: #fff; }
+  .hi { font-size: 12px; color: #b0bec5; margin-top: 1px; }
+  .desc { font-size: 12px; color: #9e9e9e; margin-top: 2px; }
+  .badge {
+    display: inline-block; font-size: 10px; font-weight: 700;
+    padding: 2px 7px; border-radius: 20px; margin-top: 4px;
+    text-transform: uppercase; letter-spacing: .4px;
+  }
+  .safe { background: #1b3a2a; color: #69f0ae; }
+  .caution { background: #3a2f1b; color: #ffd740; }
+  .aggressive { background: #3a1b1b; color: #ff8a80; }
+  .switch { position: relative; display: inline-block; width: 46px; height: 26px; flex-shrink: 0; margin-top: 2px; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0;
+    background: #424242; border-radius: 26px; transition: .2s;
+  }
+  .slider:before {
+    position: absolute; content: ""; height: 20px; width: 20px;
+    left: 3px; bottom: 3px; background: #fff; border-radius: 50%; transition: .2s;
+  }
+  .switch input:checked + .slider { background: #00c853; }
+  .switch input:checked + .slider:before { transform: translateX(20px); }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 12px; }
+  button {
+    flex: 1; min-width: 110px; padding: 11px 10px; border: none; border-radius: 10px;
+    font-size: 14px; font-weight: 700; cursor: pointer; color: #fff;
+  }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .primary { background: #00c853; }
+  .secondary { background: #37474f; }
+  .danger { background: #b71c1c; }
+  #msg { font-size: 13px; min-height: 18px; margin-bottom: 8px; color: #ffd740; }
+  #log {
+    background: #0a0a0a; border: 1px solid #2c2c2c; border-radius: 10px;
+    padding: 10px; font-family: monospace; font-size: 11px; color: #a5d6a7;
+    max-height: 320px; overflow-y: auto; white-space: pre-wrap; word-break: break-all;
+  }
+  .stat { font-size: 13px; color: #bdbdbd; }
+  .stat b { color: #00e676; }
+  .warn { font-size: 12px; color: #ffcc80; }
+  .banner {
+    background: #3a2f1b; border: 1px solid #6d5c2e; color: #ffe082;
+    border-radius: 10px; padding: 10px 12px; font-size: 13px; margin-bottom: 12px;
+  }
+  .small { font-size: 12px; color: #9e9e9e; }
+  ul { margin-left: 18px; font-size: 13px; color: #bdbdbd; }
+  li { margin-bottom: 4px; }
+  code { background: #2a2a2a; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>Ultimate Deep Cleaner V13</h1>
+<div class="sub">Magisk / KernelSU module &bull; Action button + WebUI &bull; MMT-Extended</div>
+
+<div id="banner" class="banner" style="display:none"></div>
+
+<div class="card">
+  <h2>Status</h2>
+  <div class="stat" id="status">Loading...</div>
+</div>
+
+<div class="card">
+  <h2>Cleaner options (modifications)</h2>
+  <div class="small" style="margin-bottom:8px">Har toggle ka matlab neeche Hindi me diya hai. Sirf wahi ON rakho jo tumhe chahiye. Save dabane ke baad setting apply hogi.</div>
+  <div id="toggles"></div>
+</div>
+
+<div id="msg"></div>
+<div class="btns">
+  <button class="primary" id="btnSave">Save settings</button>
+  <button class="secondary" id="btnRun">Run cleaner now</button>
+</div>
+<div class="btns">
+  <button class="secondary" id="btnLog">Refresh log</button>
+  <button class="danger" id="btnClear">Clear log</button>
+</div>
+
+<div class="card">
+  <h2>Log</h2>
+  <div id="log">(empty)</div>
+</div>
+
+<div class="card">
+  <h2>Important - kya delete NAHI hota</h2>
+  <ul>
+    <li>App ka <b>data/files</b> (login, photos, chats) - safe hai</li>
+    <li><code>Android/obb</code> (game data) - kabhi delete nahi hota</li>
+    <li><code>package_cache</code> - delete karne se apps update nahi honge, isliye nahi chhedte</li>
+    <li>Code cache saaf karne ke baad app pehli baar thoda slow khulega, phir normal</li>
+    <li><b>Kill background apps</b> ON hai to saare background apps band honge aur restart honge</li>
+  </ul>
+</div>
+
+<div class="small" style="text-align:center; padding: 8px 0 20px;">
+  Ultimate Deep Cleaner V13 &bull; MMT-Extended &bull; Log: <code>/data/local/tmp/ultimate_cleaner.log</code>
+</div>
+
+<script>
+var MOD_ID = 'ultimate-deep-cleaner';
+var MOD_PATH = '/data/adb/modules/' + MOD_ID;
+var CONFIG = MOD_PATH + '/config.sh';
+var CLEANER = MOD_PATH + '/cleaner.sh';
+var LOG = '/data/local/tmp/ultimate_cleaner.log';
+var STATUS = '/data/local/tmp/ultimate_cleaner.status';
+var LOCK = '/data/local/tmp/ultimate_cleaner.lock';
+
+var TOGGLES = [
+  {key:'CLEAN_APP_CACHE', title:'Internal app cache', hi:'Apps ka cache saaf hoga (data/photos safe)', desc:'Deletes /data/user/*/cache for all apps.', risk:'safe', def:1},
+  {key:'CLEAN_EXTERNAL_CACHE', title:'External app cache', hi:'SD card wala app cache (/sdcard/Android/data)', desc:'Deletes Android/data/*/cache only. OBB/game data untouched.', risk:'safe', def:1},
+  {key:'CLEAN_CODE_CACHE', title:'Code cache (DEX/ART)', hi:'App pehli baar slow khulega, phir normal', desc:'Deletes code_cache. Apps recompile on next launch.', risk:'safe', def:1},
+  {key:'CLEAN_TMP', title:'Old temp files (+7 days)', hi:'Purani .tmp/.temp files', desc:'Cleans /data/local/tmp files older than 7 days.', risk:'safe', def:1},
+  {key:'CLEAN_CRASH', title:'Crash reports (+7 days)', hi:'ANR / tombstone / dropbox purane reports', desc:'Cleans /data/anr, /data/tombstones, /data/system/dropbox.', risk:'safe', def:1},
+  {key:'CLEAN_TERMUX', title:'Termux .deb cache', hi:'Sirf Termux users ke liye', desc:'Deletes Termux apt .deb archives.', risk:'safe', def:1},
+  {key:'CLEAN_THUMBNAILS', title:'Gallery thumbnails', hi:'Gallery pehli baar slow hogi', desc:'Deletes DCIM/.thumbnails. Gallery regenerates them.', risk:'caution', def:0},
+  {key:'KILL_ALL', title:'Kill background apps', hi:'Saare background apps band - restart honge', desc:'Runs am kill-all. Frees RAM but apps restart.', risk:'aggressive', def:1},
+  {key:'DROP_CACHES', title:'Kernel cache drop', hi:'RAM cache flush, halka jank possible', desc:'Writes 3 to /proc/sys/vm/drop_caches.', risk:'caution', def:1},
+  {key:'COMPACT_MEMORY', title:'Memory compaction', hi:'RAM ko compact karega', desc:'Writes 1 to /proc/sys/vm/compact_memory (if supported).', risk:'safe', def:1},
+  {key:'ZRAM_COMPACT', title:'ZRAM compaction', hi:'Compressed RAM compact karega', desc:'Compacts all /sys/block/zram* devices (if supported).', risk:'safe', def:1},
+  {key:'PM_TRIM', title:'pm trim-caches (100M)', hi:'Har app cache 100MB tak trim', desc:'Light trim via pm. OFF = full manual delete only.', risk:'caution', def:0},
+  {key:'BOOT_CLEAN', title:'Boot par auto-clean', hi:'Reboot ke baad auto chalega, boot slow', desc:'Runs cleaner after boot_completed. OFF by default.', risk:'caution', def:0}
+];
+
+var hasBridge = false;
+var pollTimer = null;
+
+function msg(t) { document.getElementById('msg').textContent = t || ''; }
+
+function detectBridge() {
+  hasBridge = !!(window.ksu && typeof ksu.exec === 'function') || (typeof window.exec === 'function');
+  if (!hasBridge) {
+    var b = document.getElementById('banner');
+    b.style.display = 'block';
+    b.innerHTML = 'WebUI bridge nahi mila. Isko Magisk/KernelSU manager ke andar kholo (Module &gt; WebUI).<br>' +
+      'Abhi <b>demo mode</b> hai - toggles sirf preview ke liye hain. Save dabane se config.sh download hoga, use module folder me daal do.';
+    document.getElementById('btnRun').disabled = true;
+    document.getElementById('btnRun').textContent = 'Run (manager me kholo)';
+  }
+}
+
+function runCmd(cmd) {
+  if (window.ksu && typeof ksu.exec === 'function') {
+    return Promise.resolve(ksu.exec(cmd)).then(function(r) {
+      if (typeof r === 'string') return r;
+      if (r && typeof r.stdout === 'string') return r.stdout;
+      return '';
+    });
+  }
+  if (typeof window.exec === 'function') {
+    var r = window.exec(cmd);
+    if (r && typeof r.then === 'function') {
+      return r.then(function(v) {
+        if (typeof v === 'string') return v;
+        if (v && typeof v.stdout === 'string') return v.stdout;
+        return '';
+      });
+    }
+    if (typeof r === 'string') return Promise.resolve(r);
+    if (r && typeof r.stdout === 'string') return Promise.resolve(r.stdout);
+    return Promise.resolve('');
+  }
+  return Promise.reject(new Error('no-bridge'));
+}
+
+function renderToggles(state) {
+  var box = document.getElementById('toggles');
+  box.innerHTML = '';
+  TOGGLES.forEach(function(t) {
+    var row = document.createElement('div');
+    row.className = 'row';
+    var on = (state && state[t.key] !== undefined) ? state[t.key] : t.def;
+    row.innerHTML =
+      '<div class="info">' +
+        '<div class="title">' + t.title + '</div>' +
+        '<div class="hi">' + t.hi + '</div>' +
+        '<div class="desc">' + t.desc + '</div>' +
+        '<span class="badge ' + t.risk + '">' + t.risk + '</span>' +
+      '</div>' +
+      '<label class="switch"><input type="checkbox" id="tg_' + t.key + '"' + (on ? ' checked' : '') + '><span class="slider"></span></label>';
+    box.appendChild(row);
+  });
+}
+
+function readState() {
+  var s = {};
+  TOGGLES.forEach(function(t) {
+    var el = document.getElementById('tg_' + t.key);
+    s[t.key] = (el && el.checked) ? 1 : 0;
+  });
+  return s;
+}
+
+function loadConfig() {
+  if (!hasBridge) { renderToggles(null); loadStatusDemo(); return; }
+  runCmd('cat ' + CONFIG).then(function(out) {
+    var s = {};
+    (out || '').split('\n').forEach(function(line) {
+      var m = line.match(/^\s*([A-Z_]+)=([01])\s*$/);
+      if (m) s[m[1]] = parseInt(m[2], 10);
+    });
+    renderToggles(s);
+    loadStatus();
+    loadLog();
+  }).catch(function() {
+    renderToggles(null);
+    document.getElementById('status').textContent = 'Config read nahi ho paya. Defaults dikh rahe hain.';
+  });
+}
+
+function loadStatusDemo() {
+  document.getElementById('status').innerHTML = 'Demo mode - device status yahan dikhega (manager me kholo).';
+}
+
+function loadStatus() {
+  runCmd('cat ' + STATUS).then(function(out) {
+    var el = document.getElementById('status');
+    if (!out) { el.textContent = 'Abhi tak cleaner run nahi hua.'; return; }
+    var d = {};
+    out.split('\n').forEach(function(line) {
+      var p = line.split('=');
+      if (p.length >= 2) d[p[0]] = p.slice(1).join('=');
+    });
+    var freed = '';
+    if (d.before_kb && d.after_kb) {
+      freed = ' &bull; Freed: <b>' + Math.round((parseInt(d.after_kb,10) - parseInt(d.before_kb,10)) / 1024) + ' MB</b>';
+    }
+    el.innerHTML = 'Last run: <b>' + (d.time || '-') + '</b>' + freed +
+      (d.files ? ' &bull; Files: <b>' + d.files + '</b>' : '');
+  }).catch(function() {});
+}
+
+function loadLog() {
+  if (!hasBridge) return;
+  runCmd('tail -n 300 ' + LOG + ' 2>/dev/null || echo "(no log yet)"').then(function(out) {
+    var el = document.getElementById('log');
+    el.textContent = out || '(empty)';
+    el.scrollTop = el.scrollHeight;
+  }).catch(function() {});
+}
+
+function saveConfig() {
+  var s = readState();
+  var lines = TOGGLES.map(function(t) { return t.key + '=' + s[t.key]; });
+  if (!hasBridge) {
+    var blob = new Blob([lines.join('\n') + '\n'], {type: 'text/plain'});
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'config.sh';
+    a.click();
+    msg('Demo mode: config.sh download ho gaya. Isko module folder me daal do.');
+    return;
+  }
+  var quoted = lines.map(function(l) { return "'" + l + "'"; }).join(' ');
+  runCmd("printf '%s\\n' " + quoted + " > " + CONFIG).then(function() {
+    msg('Saved! Ab cleaner run karo ya Action button dabao.');
+  }).catch(function(e) {
+    msg('Save failed: ' + e.message);
+  });
+}
+
+function runCleaner() {
+  if (!hasBridge) return;
+  msg('Cleaner chal raha hai...');
+  document.getElementById('btnRun').disabled = true;
+  runCmd('nohup sh ' + CLEANER + ' >/dev/null 2>&1 & echo started').then(function() {
+    pollTimer = setInterval(poll, 1000);
+    poll();
+  }).catch(function(e) {
+    msg('Run failed: ' + e.message);
+    document.getElementById('btnRun').disabled = false;
+  });
+}
+
+function poll() {
+  loadLog();
+  runCmd('[ -d ' + LOCK + ' ] && echo RUNNING || echo DONE').then(function(out) {
+    if ((out || '').indexOf('RUNNING') === -1) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+      document.getElementById('btnRun').disabled = false;
+      msg('Done! Log check karo.');
+      loadStatus();
+      loadLog();
+    }
+  }).catch(function() {});
+}
+
+document.getElementById('btnSave').addEventListener('click', saveConfig);
+document.getElementById('btnRun').addEventListener('click', runCleaner);
+document.getElementById('btnLog').addEventListener('click', loadLog);
+document.getElementById('btnClear').addEventListener('click', function() {
+  if (!hasBridge) return;
+  runCmd(': > ' + LOG).then(function() { loadLog(); });
+});
+
+detectBridge();
+loadConfig();
+</script>
+</body>
+</html>
